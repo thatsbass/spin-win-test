@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test Spin & Win – Yas</title>
+  <style>
+    :root { font-family: Arial, sans-serif; color: #172033; background: #f4f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px; }
+    main { max-width: 900px; margin: auto; }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    .sub { color: #657086; margin: 0 0 24px; }
+    .layout { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); gap: 24px; align-items: center; }
+    .panel { background: white; border-radius: 16px; padding: 22px; box-shadow: 0 5px 22px #15213b12; }
+    .wheel-wrap { position: relative; width: min( min(78vw, 390px), 100%); aspect-ratio: 1; margin: 8px auto 18px; }
+    .wheel {
+      position: absolute; inset: 0; border-radius: 50%; border: 7px solid white;
+      background: conic-gradient(
+        #f5c542 0deg 10.8deg,
+        #e5e9f0 10.8deg 136.8deg,
+        #36a6e8 136.8deg 144deg,
+        #e5e9f0 144deg 252deg,
+        #23a879 252deg 270deg,
+        #e5e9f0 270deg 360deg
+      );
+      box-shadow: 0 5px 18px #15213b25;
+      transition: transform 4s cubic-bezier(.12,.72,.12,1);
+    }
+    .wheel-label { position: absolute; left: 50%; top: 50%; width: 88px; text-align: center;
+      font-size: 11px; line-height: 1.15; font-weight: 700; color: #182235;
+      transform: translate(-50%, -50%); pointer-events: none; }
+    .pointer { position: absolute; z-index: 3; left: 50%; top: -5px; transform: translateX(-50%);
+      width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent;
+      border-top: 28px solid #172033; }
+    .hub { position: absolute; z-index: 2; left: 50%; top: 50%; width: 48px; height: 48px;
+      transform: translate(-50%, -50%); border-radius: 50%; background: white; border: 5px solid #172033; }
+    button { display: block; width: 100%; border: 0; border-radius: 10px; padding: 14px 18px;
+      background: #f4c430; color: #172033; font-weight: 700; font-size: 16px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .result { margin-top: 14px; min-height: 54px; padding: 13px; background: #f4f6fa; border-radius: 10px; }
+    .result strong { display: block; margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 7px; border-bottom: 1px solid #edf0f5; }
+    th:last-child, td:last-child { text-align: right; }
+    .total { font-weight: 700; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+    .stat { background: #f4f6fa; border-radius: 10px; padding: 12px; }
+    .stat span { display: block; color: #657086; font-size: 12px; }
+    .stat strong { font-size: 22px; }
+    .note { color: #657086; font-size: 12px; line-height: 1.45; margin: 16px 0 0; }
+    @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Simulation Spin &amp; Win</h1>
+  <p class="sub">Test local de la répartition proposée sur les 6 slices.</p>
+
+  <section class="layout">
+    <div class="panel">
+      <div class="wheel-wrap">
+        <div class="pointer"></div>
+        <div class="wheel" id="wheel"></div>
+        <div class="hub"></div>
+      </div>
+      <button id="spinBtn">Lancer la roue</button>
+      <div class="result" id="result" aria-live="polite">
+        <strong>Prêt à jouer</strong>
+        Clique sur « Lancer la roue » pour tester.
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 style="font-size:19px;margin:0 0 12px">Probabilités configurées</h2>
+      <table>
+        <thead><tr><th>Slice</th><th>Résultat</th><th>Probabilité</th></tr></thead>
+        <tbody id="probTable"></tbody>
+        <tfoot><tr class="total"><td colspan="2">Total</td><td>100 %</td></tr></tfoot>
+      </table>
+      <div class="stats">
+        <div class="stat"><span>Nombre de tests</span><strong id="totalSpins">0</strong></div>
+        <div class="stat"><span>Cadeaux gagnés</span><strong id="wins">0</strong></div>
+        <div class="stat"><span>Taux de gain observé</span><strong id="winRate">0 %</strong></div>
+        <div class="stat"><span>Sans cadeau</span><strong id="noWinRate">0 %</strong></div>
+      </div>
+      <button id="resetBtn" style="margin-top:14px;background:#e8edf5">Réinitialiser les statistiques</button>
+      <p class="note">Simulation indicative : chaque lancement est un tirage indépendant selon les pourcentages affichés. Les résultats observés peuvent varier, surtout avec peu de tests. Cette page ne modifie pas le BO ni le backend.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Répartition proposée : le total doit rester égal à 100.
+  const slices = [
+    { number: 1, name: "Illimax 100F", probability: 3, prize: true, color: "#f5c542" },
+    { number: 2, name: "Better luck", probability: 35, prize: false, color: "#e5e9f0" },
+    { number: 3, name: "60 Min", probability: 2, prize: true, color: "#36a6e8" },
+    { number: 4, name: "No luck today", probability: 30, prize: false, color: "#e5e9f0" },
+    { number: 5, name: "100 MB", probability: 5, prize: true, color: "#23a879" },
+    { number: 6, name: "So close", probability: 25, prize: false, color: "#e5e9f0" }
+  ];
+
+  const totalProbability = slices.reduce((sum, s) => sum + s.probability, 0);
+  if (totalProbability !== 100) {
+    document.getElementById("result").textContent =
+      `Attention : le total actuel est de ${totalProbability} %, et non 100 %.`;
+    document.getElementById("spinBtn").disabled = true;
+  }
+
+  const table = document.getElementById("probTable");
+  slices.forEach(s => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>Slice ${s.number}</td><td>${s.name}${s.prize ? " 🎁" : ""}</td><td>${s.probability} %</td>`;
+    table.appendChild(tr);
+  });
+
+  // Place les noms au milieu de chaque secteur.
+  const wheel = document.getElementById("wheel");
+  let cumulative = 0;
+  slices.forEach(s => {
+    const middleAngle = cumulative + (s.probability * 3.6) / 2;
+    const radians = (middleAngle - 90) * Math.PI / 180;
+    const radius = 31; // pourcentage du diamètre
+    const label = document.createElement("div");
+    label.className = "wheel-label";
+    label.textContent = `S${s.number} · ${s.probability}%`;
+    label.style.left = `${50 + Math.cos(radians) * radius}%`;
+    label.style.top = `${50 + Math.sin(radians) * radius}%`;
+    wheel.appendChild(label);
+    cumulative += s.probability * 3.6;
+  });
+
+  let totalSpins = 0;
+  let wins = 0;
+  let rotation = 0;
+  let busy = false;
+
+  function drawSlice() {
+    const random = Math.random() * 100;
+    let cumulative = 0;
+    for (const slice of slices) {
+      cumulative += slice.probability;
+      if (random < cumulative) return slice;
+    }
+    return slices[slices.length - 1];
+  }
+
+  function updateStats() {
+    const noWins = totalSpins - wins;
+    document.getElementById("totalSpins").textContent = totalSpins;
+    document.getElementById("wins").textContent = wins;
+    document.getElementById("winRate").textContent =
+      totalSpins ? `${(wins / totalSpins * 100).toFixed(1)} %` : "0 %";
+    document.getElementById("noWinRate").textContent =
+      totalSpins ? `${(noWins / totalSpins * 100).toFixed(1)} %` : "0 %";
+  }
+
+  document.getElementById("spinBtn").addEventListener("click", () => {
+    if (busy || totalProbability !== 100) return;
+    busy = true;
+    const button = document.getElementById("spinBtn");
+    button.disabled = true;
+
+    const selected = drawSlice();
+    let before = 0;
+    for (const s of slices) {
+      if (s.number === selected.number) break;
+      before += s.probability * 3.6;
+    }
+    const center = before + selected.probability * 3.6 / 2;
+    const current = ((rotation % 360) + 360) % 360;
+    const target = (360 - center + 360) % 360;
+    const extra = 5 * 360;
+    rotation += extra + ((target - current + 360) % 360);
+    wheel.style.transform = `rotate(${rotation}deg)`;
+
+    document.getElementById("result").innerHTML =
+      "<strong>La roue tourne…</strong>Résultat en cours.";
+
+    wheel.addEventListener("transitionend", function onEnd() {
+      wheel.removeEventListener("transitionend", onEnd);
+      totalSpins++;
+      if (selected.prize) wins++;
+      updateStats();
+      document.getElementById("result").innerHTML =
+        `<strong>${selected.prize ? "🎉 Cadeau gagné !" : "Pas de cadeau cette fois."}</strong>` +
+        `Slice ${selected.number} – ${selected.name} (${selected.probability} % de probabilité).`;
+      busy = false;
+      button.disabled = false;
+    });
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    totalSpins = 0;
+    wins = 0;
+    updateStats();
+    document.getElementById("result").innerHTML =
+      "<strong>Statistiques réinitialisées</strong>Tu peux recommencer les tests.";
+  });
+</script>
+</body>
+</html>
