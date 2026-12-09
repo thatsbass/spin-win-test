@@ -43,6 +43,13 @@
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { text-align: left; padding: 10px 7px; border-bottom: 1px solid #edf0f5; }
     th:last-child, td:last-child { text-align: right; }
+    td input { width: 82px; border: 1px solid #ccd4e2; border-radius: 8px; padding: 8px;
+      text-align: right; font-size: 14px; }
+    td input:invalid { border-color: #c84a4a; }
+    .config-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .config-actions button { padding: 11px 10px; font-size: 14px; }
+    .config-status { min-height: 18px; margin: 9px 0 0; color: #657086; font-size: 12px; }
+    .config-status.error { color: #b43b3b; font-weight: 700; }
     .total { font-weight: 700; }
     .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
     .stat { background: #f4f6fa; border-radius: 10px; padding: 12px; }
@@ -76,8 +83,13 @@
       <table>
         <thead><tr><th>Slice</th><th>Résultat</th><th>Probabilité</th></tr></thead>
         <tbody id="probTable"></tbody>
-        <tfoot><tr class="total"><td colspan="2">Total</td><td>100 %</td></tr></tfoot>
+        <tfoot><tr class="total"><td colspan="2">Total</td><td id="configuredTotal">100 %</td></tr></tfoot>
       </table>
+      <div class="config-actions">
+        <button id="applyConfigBtn" type="button">Appliquer</button>
+        <button id="resetConfigBtn" type="button" style="background:#e8edf5">Valeurs initiales</button>
+      </div>
+      <p class="config-status" id="configStatus" aria-live="polite"></p>
       <div class="stats">
         <div class="stat"><span>Nombre de tests</span><strong id="totalSpins">0</strong></div>
         <div class="stat"><span>Cadeaux gagnés</span><strong id="wins">0</strong></div>
@@ -100,41 +112,128 @@
     { number: 5, name: "100 MB", probability: 5, prize: true, color: "#23a879" },
     { number: 6, name: "So close", probability: 25, prize: false, color: "#e5e9f0" }
   ];
-
-  const totalProbability = slices.reduce((sum, s) => sum + s.probability, 0);
-  if (totalProbability !== 100) {
-    document.getElementById("result").textContent =
-      `Attention : le total actuel est de ${totalProbability} %, et non 100 %.`;
-    document.getElementById("spinBtn").disabled = true;
-  }
-
-  const table = document.getElementById("probTable");
-  slices.forEach(s => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>Slice ${s.number}</td><td>${s.name}${s.prize ? " 🎁" : ""}</td><td>${s.probability} %</td>`;
-    table.appendChild(tr);
-  });
-
-  // Place les noms au milieu de chaque secteur.
+  const initialProbabilities = [3, 35, 2, 30, 5, 25];
   const wheel = document.getElementById("wheel");
-  let cumulative = 0;
-  slices.forEach(s => {
-    const middleAngle = cumulative + (s.probability * 3.6) / 2;
-    const radians = (middleAngle - 90) * Math.PI / 180;
-    const radius = 31; // pourcentage du diamètre
-    const label = document.createElement("div");
-    label.className = "wheel-label";
-    label.textContent = `S${s.number} · ${s.probability}%`;
-    label.style.left = `${50 + Math.cos(radians) * radius}%`;
-    label.style.top = `${50 + Math.sin(radians) * radius}%`;
-    wheel.appendChild(label);
-    cumulative += s.probability * 3.6;
-  });
+  const table = document.getElementById("probTable");
+  const spinButton = document.getElementById("spinBtn");
+  let totalProbability = slices.reduce((sum, s) => sum + s.probability, 0);
 
   let totalSpins = 0;
   let wins = 0;
   let rotation = 0;
   let busy = false;
+
+  function renderConfig() {
+    table.innerHTML = "";
+    slices.forEach((s, index) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td>Slice ${s.number}</td>` +
+        `<td>${s.name}${s.prize ? " 🎁" : ""}</td>` +
+        `<td><input class="probability-input" type="number" min="0" max="100" step="1" ` +
+        `value="${s.probability}" data-index="${index}" aria-label="Probabilité de Slice ${s.number}"> %</td>`;
+      table.appendChild(tr);
+    });
+
+    document.querySelectorAll(".probability-input").forEach(input => {
+      input.addEventListener("input", validateConfigDraft);
+    });
+  }
+
+  function getDraftProbabilities() {
+    return Array.from(document.querySelectorAll(".probability-input"), input =>
+      Number.parseFloat(input.value)
+    );
+  }
+
+  function validateConfigDraft() {
+    const probabilities = getDraftProbabilities();
+    const validValues = probabilities.every(value =>
+      Number.isFinite(value) && value >= 0 && value <= 100
+    );
+    const draftTotal = validValues
+      ? probabilities.reduce((sum, value) => sum + value, 0)
+      : 0;
+
+    document.getElementById("configuredTotal").textContent =
+      validValues ? `${draftTotal} %` : "—";
+
+    const status = document.getElementById("configStatus");
+    const applyButton = document.getElementById("applyConfigBtn");
+    const isValid = validValues && Math.abs(draftTotal - 100) < 0.000001;
+    const isDirty = isValid && probabilities.some((value, index) =>
+      value !== slices[index].probability
+    );
+
+    status.classList.toggle("error", !isValid);
+    applyButton.disabled = !isValid;
+    spinButton.disabled = !isValid || isDirty || busy;
+
+    if (!validValues) {
+      status.textContent = "Saisis uniquement des pourcentages entre 0 et 100.";
+    } else if (!isValid) {
+      status.textContent = `Le total doit être égal à 100 % (actuellement ${draftTotal} %).`;
+    } else if (isDirty) {
+      status.textContent = "Modifications prêtes à être appliquées.";
+    } else {
+      status.textContent = "La répartition est valide.";
+    }
+
+    return isValid ? probabilities : null;
+  }
+
+  function rebuildWheel() {
+    wheel.querySelectorAll(".wheel-label").forEach(label => label.remove());
+
+    let cumulativeDegrees = 0;
+    const gradientParts = [];
+    slices.forEach(s => {
+      const endDegrees = cumulativeDegrees + s.probability * 3.6;
+      gradientParts.push(`${s.color} ${cumulativeDegrees}deg ${endDegrees}deg`);
+
+      const middleAngle = cumulativeDegrees + (s.probability * 3.6) / 2;
+      const radians = (middleAngle - 90) * Math.PI / 180;
+      const radius = 31;
+      const label = document.createElement("div");
+      label.className = "wheel-label";
+      label.textContent = `S${s.number} · ${s.probability}%`;
+      label.style.left = `${50 + Math.cos(radians) * radius}%`;
+      label.style.top = `${50 + Math.sin(radians) * radius}%`;
+      wheel.appendChild(label);
+
+      cumulativeDegrees = endDegrees;
+    });
+    wheel.style.background = `conic-gradient(${gradientParts.join(", ")})`;
+  }
+
+  document.getElementById("applyConfigBtn").addEventListener("click", () => {
+    const probabilities = validateConfigDraft();
+    if (!probabilities) return;
+
+    probabilities.forEach((probability, index) => {
+      slices[index].probability = probability;
+    });
+    totalProbability = probabilities.reduce((sum, value) => sum + value, 0);
+    rebuildWheel();
+    renderConfig();
+    validateConfigDraft();
+    document.getElementById("configStatus").textContent =
+      "Pourcentages appliqués à la roue.";
+  });
+
+  document.getElementById("resetConfigBtn").addEventListener("click", () => {
+    slices.forEach((slice, index) => {
+      slice.probability = initialProbabilities[index];
+    });
+    totalProbability = 100;
+    renderConfig();
+    rebuildWheel();
+    validateConfigDraft();
+  });
+
+  renderConfig();
+  rebuildWheel();
+  validateConfigDraft();
 
   function drawSlice() {
     const random = Math.random() * 100;
